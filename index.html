@@ -153,11 +153,29 @@
             position: absolute;
             top: 50%; left: 50%;
             transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: none; z-index: 20;
+            display: none;
+        }
+        #reload-text {
             color: #ff4444; font-size: 30px;
             font-weight: bold;
             text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
-            pointer-events: none; z-index: 20;
-            display: none;
+            margin-bottom: 10px;
+        }
+        #reload-progress-container {
+            width: 200px; height: 20px;
+            background-color: #333;
+            border: 2px solid #fff;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.8);
+        }
+        #reload-progress-fill {
+            height: 100%;
+            background: linear-gradient(to right, #ff4444, #ff6666);
+            width: 0%;
+            transition: none;
         }
         #combo-display {
             position: absolute;
@@ -219,7 +237,12 @@
             操作: 鼠标瞄准 | 左键射击 | 右键/R键换弹 | 空格投掷手雷 | ESC暂停
         </div>
         <div id="combo-display">连击: x1</div>
-        <div id="reload-indicator">换弹中...</div>
+        <div id="reload-indicator">
+            <div id="reload-text">换弹中...</div>
+            <div id="reload-progress-container">
+                <div id="reload-progress-fill"></div>
+            </div>
+        </div>
         <div id="headshot-indicator">爆头!</div>
         <div id="damage-flash"></div>
         <svg id="crosshair" width="64" height="64" viewBox="0 0 64 64">
@@ -313,7 +336,7 @@
                     { ...WEAPONS.grenade, type: 'grenade', count: WEAPONS.grenade.count }
                 ];
                 this.isReloading = false; this.reloadStartTime = 0;
-                this.reloadInterval = null; // 初始化换弹定时器
+                this.reloadDuration = 0; this.reloadInterval = null;
                 this.lastShootTime = 0;
                 this.enemies = []; this.bullets = []; this.enemyBullets = [];
                 this.effects = []; this.grenades = [];
@@ -401,6 +424,8 @@
                 this.trackProgress = 0;
                 this.waveInProgress = false;
                 this.waveStartTime = Date.now();
+                this.weapons[0].currentAmmo = WEAPONS.pistol.magazineSize;
+                this.weapons[0].reserveAmmo = WEAPONS.pistol.totalAmmo;
                 this.weapons[1].currentAmmo = WEAPONS.rifle.magazineSize;
                 this.weapons[1].reserveAmmo = WEAPONS.rifle.totalAmmo;
                 this.weapons[2].currentAmmo = WEAPONS.smg.magazineSize;
@@ -408,6 +433,9 @@
                 this.weapons[3].currentAmmo = WEAPONS.lmg.magazineSize;
                 this.weapons[3].reserveAmmo = WEAPONS.lmg.totalAmmo;
                 this.weapons[4].count = WEAPONS.grenade.count;
+                this.isReloading = false;
+                this.reloadStartTime = 0;
+                this.reloadDuration = 0;
                 this.updateUI();
             }
             pause() {
@@ -421,11 +449,14 @@
             restart() {
                 this.score = 0; this.health = CONFIG.MAX_HEALTH;
                 this.currentLevel = 1; this.combo = 0;
-                this.currentWeaponIndex = 0; this.isReloading = false;
+                this.currentWeaponIndex = 0;
+                // 完全重置换弹状态
+                this.isReloading = false;
+                this.reloadStartTime = 0;
+                clearInterval(this.reloadInterval);
+                this.reloadInterval = null;
                 // 隐藏换弹指示器
                 this.hideReloadIndicator();
-                // 清除所有定时器，确保没有遗留的换弹计时器
-                clearInterval(this.reloadInterval);
                 document.getElementById('pause-menu').style.display = 'none';
                 document.getElementById('game-over-menu').style.display = 'none';
                 this.state = GameState.LEVEL_TRANSITION;
@@ -435,11 +466,15 @@
                 this.state = GameState.MENU;
                 this.score = 0; this.health = CONFIG.MAX_HEALTH;
                 this.currentLevel = 1; this.combo = 0;
-                this.currentWeaponIndex = 0; this.isReloading = false;
+                this.currentWeaponIndex = 0;
+                // 完全重置换弹状态
+                this.isReloading = false;
+                this.reloadStartTime = 0;
+                this.reloadDuration = 0;
+                clearInterval(this.reloadInterval);
+                this.reloadInterval = null;
                 // 隐藏换弹指示器
                 this.hideReloadIndicator();
-                // 清除所有定时器，确保没有遗留的换弹计时器
-                clearInterval(this.reloadInterval);
                 document.getElementById('pause-menu').style.display = 'none';
                 document.getElementById('game-over-menu').style.display = 'none';
                 document.getElementById('game-menu').style.display = 'flex';
@@ -494,30 +529,36 @@
                 if (weapon.reserveAmmo === 0 && weapon.type !== 'pistol') return;
                 this.isReloading = true;
                 this.reloadStartTime = Date.now();
+                this.reloadDuration = weapon.reloadTime;
                 this.showReloadIndicator();
-                const reloadDuration = weapon.reloadTime;
-                const endTime = Date.now() + reloadDuration;
-                
-                // 清除之前可能存在的定时器
-                clearInterval(this.reloadInterval);
-                
-                // 使用游戏循环来处理换弹，避免setTimeout可能的卡顿
-                this.reloadInterval = setInterval(() => {
-                    if (Date.now() >= endTime) {
-                        clearInterval(this.reloadInterval);
-                        if (weapon.type === 'pistol') {
-                            weapon.currentAmmo = weapon.magazineSize;
-                        } else {
-                            const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
-                            const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
-                            weapon.currentAmmo += ammoToAdd;
-                            weapon.reserveAmmo -= ammoToAdd;
-                        }
-                        this.isReloading = false;
-                        this.hideReloadIndicator();
-                        this.updateUI();
-                    }
-                }, 16); // 约60fps
+            }
+            finishReload() {
+                const weapon = this.weapons[this.currentWeaponIndex];
+                if (weapon.type === 'pistol') {
+                    weapon.currentAmmo = weapon.magazineSize;
+                } else {
+                    const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
+                    const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
+                    weapon.currentAmmo += ammoToAdd;
+                    weapon.reserveAmmo -= ammoToAdd;
+                }
+                this.isReloading = false;
+                this.reloadStartTime = 0;
+                this.reloadDuration = 0;
+                this.hideReloadIndicator();
+                this.updateUI();
+            }
+            updateReloadProgress() {
+                if (!this.isReloading) return;
+                const elapsed = Date.now() - this.reloadStartTime;
+                const progress = Math.min(elapsed / this.reloadDuration, 1);
+                const progressFill = document.getElementById('reload-progress-fill');
+                if (progressFill) {
+                    progressFill.style.width = `${progress * 100}%`;
+                }
+                if (progress >= 1) {
+                    this.finishReload();
+                }
             }
             throwGrenade() {
                 const grenade = this.weapons[4];
@@ -812,6 +853,10 @@
             }
             hideReloadIndicator() {
                 document.getElementById('reload-indicator').style.display = 'none';
+                const progressFill = document.getElementById('reload-progress-fill');
+                if (progressFill) {
+                    progressFill.style.width = '0%';
+                }
             }
             showCombo() {
                 const comboDisplay = document.getElementById('combo-display');
@@ -1046,6 +1091,7 @@
                 this.ctx.restore();
             }
             update() {
+                this.updateReloadProgress();
                 if (this.state !== GameState.PLAYING) return;
                 this.updateWave();
                 this.updateEnemies();
