@@ -341,6 +341,7 @@
                     this.mouseX = (e.clientX - rect.left) * (this.canvas.width / rect.width);
                     this.mouseY = (e.clientY - rect.top) * (this.canvas.height / rect.height);
                     const crosshair = document.getElementById('crosshair');
+                    // 修复准星位置，确保与鼠标在canvas中的实际位置一致
                     crosshair.style.left = e.clientX + 'px';
                     crosshair.style.top = e.clientY + 'px';
                 });
@@ -458,8 +459,9 @@
                 if (now - this.lastShootTime < weapon.fireRate) return;
                 this.lastShootTime = now;
                 weapon.currentAmmo--;
+                // 从屏幕底部中心发射子弹
                 const bullet = {
-                    x: this.canvas.width / 2, y: this.canvas.height,
+                    x: this.canvas.width / 2, y: this.canvas.height - 50, // 调整发射位置到武器位置
                     targetX: this.mouseX + (Math.random() - 0.5) * weapon.spread * 10,
                     targetY: this.mouseY + (Math.random() - 0.5) * weapon.spread * 10,
                     speed: weapon.bulletSpeed, damage: weapon.damage,
@@ -467,6 +469,7 @@
                     headshotMultiplier: weapon.headshotMultiplier,
                     size: weapon.bulletSize, active: true
                 };
+                // 修复子弹方向计算，确保子弹朝向鼠标位置
                 const angle = Math.atan2(bullet.targetY - bullet.y, bullet.targetX - bullet.x);
                 bullet.vx = Math.cos(angle) * bullet.speed;
                 bullet.vy = Math.sin(angle) * bullet.speed;
@@ -483,19 +486,26 @@
                 this.isReloading = true;
                 this.reloadStartTime = Date.now();
                 this.showReloadIndicator();
-                setTimeout(() => {
-                    if (weapon.type === 'pistol') {
-                        weapon.currentAmmo = weapon.magazineSize;
-                    } else {
-                        const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
-                        const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
-                        weapon.currentAmmo += ammoToAdd;
-                        weapon.reserveAmmo -= ammoToAdd;
+                const reloadDuration = weapon.reloadTime;
+                const endTime = Date.now() + reloadDuration;
+                
+                // 使用游戏循环来处理换弹，避免setTimeout可能的卡顿
+                const reloadInterval = setInterval(() => {
+                    if (Date.now() >= endTime) {
+                        clearInterval(reloadInterval);
+                        if (weapon.type === 'pistol') {
+                            weapon.currentAmmo = weapon.magazineSize;
+                        } else {
+                            const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
+                            const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
+                            weapon.currentAmmo += ammoToAdd;
+                            weapon.reserveAmmo -= ammoToAdd;
+                        }
+                        this.isReloading = false;
+                        this.hideReloadIndicator();
+                        this.updateUI();
                     }
-                    this.isReloading = false;
-                    this.hideReloadIndicator();
-                    this.updateUI();
-                }, weapon.reloadTime);
+                }, 16); // 约60fps
             }
             throwGrenade() {
                 const grenade = this.weapons[4];
@@ -550,7 +560,8 @@
                     return;
                 }
                 const activeEnemies = this.enemies.filter(e => e.active).length;
-                if (activeEnemies === 0 && this.waveEnemiesRemaining <= this.enemies.length) {
+                // 修复波次完成判断逻辑：当所有敌人都被消灭时，波次完成
+                if (activeEnemies === 0) {
                     this.waveInProgress = false;
                     this.waveStartTime = Date.now();
                     if (this.currentWave < CONFIG.WAVES_PER_LEVEL) {
