@@ -337,6 +337,8 @@
                 ];
                 this.isReloading = false; this.reloadStartTime = 0;
                 this.reloadDuration = 0; this.reloadInterval = null;
+                this.reloadingWeaponIndex = -1; this.reloadPausedTime = 0;
+                this.wasPaused = false; this.pauseStartTime = 0;
                 this.lastShootTime = 0;
                 this.enemies = []; this.bullets = []; this.enemyBullets = [];
                 this.effects = []; this.grenades = [];
@@ -436,6 +438,12 @@
                 this.isReloading = false;
                 this.reloadStartTime = 0;
                 this.reloadDuration = 0;
+                this.reloadingWeaponIndex = -1;
+                this.reloadPausedTime = 0;
+                this.wasPaused = false;
+                this.pauseStartTime = 0;
+                clearInterval(this.reloadInterval);
+                this.reloadInterval = null;
                 this.updateUI();
             }
             pause() {
@@ -453,6 +461,11 @@
                 // 完全重置换弹状态
                 this.isReloading = false;
                 this.reloadStartTime = 0;
+                this.reloadDuration = 0;
+                this.reloadingWeaponIndex = -1;
+                this.reloadPausedTime = 0;
+                this.wasPaused = false;
+                this.pauseStartTime = 0;
                 clearInterval(this.reloadInterval);
                 this.reloadInterval = null;
                 // 隐藏换弹指示器
@@ -471,6 +484,10 @@
                 this.isReloading = false;
                 this.reloadStartTime = 0;
                 this.reloadDuration = 0;
+                this.reloadingWeaponIndex = -1;
+                this.reloadPausedTime = 0;
+                this.wasPaused = false;
+                this.pauseStartTime = 0;
                 clearInterval(this.reloadInterval);
                 this.reloadInterval = null;
                 // 隐藏换弹指示器
@@ -528,50 +545,70 @@
                 if (weapon.currentAmmo === weapon.magazineSize) return;
                 if (weapon.reserveAmmo === 0 && weapon.type !== 'pistol') return;
                 
+                const reloadTime = weapon.reloadTime || 1000;
+                
                 this.isReloading = true;
                 this.reloadStartTime = Date.now();
-                const reloadDuration = weapon.reloadTime;
-                const endTime = Date.now() + reloadDuration;
+                this.reloadDuration = reloadTime;
+                this.reloadingWeaponIndex = this.currentWeaponIndex;
+                this.reloadPausedTime = 0;
+                this.wasPaused = false;
                 
                 this.showReloadIndicator();
+            }
+            finishReload() {
+                if (!this.isReloading) return;
                 
-                clearInterval(this.reloadInterval);
+                const weapon = this.weapons[this.reloadingWeaponIndex];
+                if (weapon) {
+                    if (weapon.type === 'pistol') {
+                        weapon.currentAmmo = weapon.magazineSize;
+                    } else {
+                        const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
+                        const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
+                        weapon.currentAmmo += ammoToAdd;
+                        weapon.reserveAmmo -= ammoToAdd;
+                    }
+                }
                 
-                this.reloadInterval = setInterval(() => {
-                    if (this.state !== GameState.PLAYING && this.state !== GameState.PAUSED) {
-                        clearInterval(this.reloadInterval);
-                        this.isReloading = false;
-                        this.hideReloadIndicator();
-                        return;
+                this.isReloading = false;
+                this.reloadStartTime = 0;
+                this.reloadDuration = 0;
+                this.reloadingWeaponIndex = -1;
+                this.reloadPausedTime = 0;
+                this.wasPaused = false;
+                this.hideReloadIndicator();
+                this.updateUI();
+            }
+            updateReloadProgress() {
+                if (!this.isReloading) return;
+                
+                if (this.state === GameState.PAUSED) {
+                    if (!this.wasPaused) {
+                        this.wasPaused = true;
+                        this.pauseStartTime = Date.now();
                     }
-                    
-                    const now = Date.now();
-                    const elapsed = now - this.reloadStartTime;
-                    const progress = Math.min(elapsed / reloadDuration, 1);
-                    
-                    const progressFill = document.getElementById('reload-progress-fill');
-                    if (progressFill) {
-                        progressFill.style.width = `${progress * 100}%`;
-                    }
-                    
-                    if (now >= endTime) {
-                        clearInterval(this.reloadInterval);
-                        this.reloadInterval = null;
-                        
-                        if (weapon.type === 'pistol') {
-                            weapon.currentAmmo = weapon.magazineSize;
-                        } else {
-                            const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
-                            const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
-                            weapon.currentAmmo += ammoToAdd;
-                            weapon.reserveAmmo -= ammoToAdd;
-                        }
-                        
-                        this.isReloading = false;
-                        this.hideReloadIndicator();
-                        this.updateUI();
-                    }
-                }, 16);
+                    return;
+                }
+                
+                if (this.wasPaused) {
+                    const pauseDuration = Date.now() - this.pauseStartTime;
+                    this.reloadStartTime += pauseDuration;
+                    this.wasPaused = false;
+                }
+                
+                const elapsed = Date.now() - this.reloadStartTime;
+                const duration = this.reloadDuration || 1000;
+                const progress = Math.min(elapsed / duration, 1);
+                
+                const progressFill = document.getElementById('reload-progress-fill');
+                if (progressFill) {
+                    progressFill.style.width = `${progress * 100}%`;
+                }
+                
+                if (progress >= 1) {
+                    this.finishReload();
+                }
             }
             throwGrenade() {
                 const grenade = this.weapons[4];
@@ -1104,6 +1141,7 @@
                 this.ctx.restore();
             }
             update() {
+                this.updateReloadProgress();
                 if (this.state !== GameState.PLAYING) return;
                 this.updateWave();
                 this.updateEnemies();
