@@ -313,6 +313,7 @@
                     { ...WEAPONS.grenade, type: 'grenade', count: WEAPONS.grenade.count }
                 ];
                 this.isReloading = false; this.reloadStartTime = 0;
+                this.reloadInterval = null; // 初始化换弹定时器
                 this.lastShootTime = 0;
                 this.enemies = []; this.bullets = []; this.enemyBullets = [];
                 this.effects = []; this.grenades = [];
@@ -421,6 +422,10 @@
                 this.score = 0; this.health = CONFIG.MAX_HEALTH;
                 this.currentLevel = 1; this.combo = 0;
                 this.currentWeaponIndex = 0; this.isReloading = false;
+                // 隐藏换弹指示器
+                this.hideReloadIndicator();
+                // 清除所有定时器，确保没有遗留的换弹计时器
+                clearInterval(this.reloadInterval);
                 document.getElementById('pause-menu').style.display = 'none';
                 document.getElementById('game-over-menu').style.display = 'none';
                 this.state = GameState.LEVEL_TRANSITION;
@@ -431,6 +436,10 @@
                 this.score = 0; this.health = CONFIG.MAX_HEALTH;
                 this.currentLevel = 1; this.combo = 0;
                 this.currentWeaponIndex = 0; this.isReloading = false;
+                // 隐藏换弹指示器
+                this.hideReloadIndicator();
+                // 清除所有定时器，确保没有遗留的换弹计时器
+                clearInterval(this.reloadInterval);
                 document.getElementById('pause-menu').style.display = 'none';
                 document.getElementById('game-over-menu').style.display = 'none';
                 document.getElementById('game-menu').style.display = 'flex';
@@ -489,10 +498,13 @@
                 const reloadDuration = weapon.reloadTime;
                 const endTime = Date.now() + reloadDuration;
                 
+                // 清除之前可能存在的定时器
+                clearInterval(this.reloadInterval);
+                
                 // 使用游戏循环来处理换弹，避免setTimeout可能的卡顿
-                const reloadInterval = setInterval(() => {
+                this.reloadInterval = setInterval(() => {
                     if (Date.now() >= endTime) {
-                        clearInterval(reloadInterval);
+                        clearInterval(this.reloadInterval);
                         if (weapon.type === 'pistol') {
                             weapon.currentAmmo = weapon.magazineSize;
                         } else {
