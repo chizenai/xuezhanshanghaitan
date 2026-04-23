@@ -527,38 +527,51 @@
                 if (this.isReloading) return;
                 if (weapon.currentAmmo === weapon.magazineSize) return;
                 if (weapon.reserveAmmo === 0 && weapon.type !== 'pistol') return;
+                
                 this.isReloading = true;
                 this.reloadStartTime = Date.now();
-                this.reloadDuration = weapon.reloadTime;
+                const reloadDuration = weapon.reloadTime;
+                const endTime = Date.now() + reloadDuration;
+                
                 this.showReloadIndicator();
-            }
-            finishReload() {
-                const weapon = this.weapons[this.currentWeaponIndex];
-                if (weapon.type === 'pistol') {
-                    weapon.currentAmmo = weapon.magazineSize;
-                } else {
-                    const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
-                    const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
-                    weapon.currentAmmo += ammoToAdd;
-                    weapon.reserveAmmo -= ammoToAdd;
-                }
-                this.isReloading = false;
-                this.reloadStartTime = 0;
-                this.reloadDuration = 0;
-                this.hideReloadIndicator();
-                this.updateUI();
-            }
-            updateReloadProgress() {
-                if (!this.isReloading) return;
-                const elapsed = Date.now() - this.reloadStartTime;
-                const progress = Math.min(elapsed / this.reloadDuration, 1);
-                const progressFill = document.getElementById('reload-progress-fill');
-                if (progressFill) {
-                    progressFill.style.width = `${progress * 100}%`;
-                }
-                if (progress >= 1) {
-                    this.finishReload();
-                }
+                
+                clearInterval(this.reloadInterval);
+                
+                this.reloadInterval = setInterval(() => {
+                    if (this.state !== GameState.PLAYING && this.state !== GameState.PAUSED) {
+                        clearInterval(this.reloadInterval);
+                        this.isReloading = false;
+                        this.hideReloadIndicator();
+                        return;
+                    }
+                    
+                    const now = Date.now();
+                    const elapsed = now - this.reloadStartTime;
+                    const progress = Math.min(elapsed / reloadDuration, 1);
+                    
+                    const progressFill = document.getElementById('reload-progress-fill');
+                    if (progressFill) {
+                        progressFill.style.width = `${progress * 100}%`;
+                    }
+                    
+                    if (now >= endTime) {
+                        clearInterval(this.reloadInterval);
+                        this.reloadInterval = null;
+                        
+                        if (weapon.type === 'pistol') {
+                            weapon.currentAmmo = weapon.magazineSize;
+                        } else {
+                            const ammoNeeded = weapon.magazineSize - weapon.currentAmmo;
+                            const ammoToAdd = Math.min(ammoNeeded, weapon.reserveAmmo);
+                            weapon.currentAmmo += ammoToAdd;
+                            weapon.reserveAmmo -= ammoToAdd;
+                        }
+                        
+                        this.isReloading = false;
+                        this.hideReloadIndicator();
+                        this.updateUI();
+                    }
+                }, 16);
             }
             throwGrenade() {
                 const grenade = this.weapons[4];
@@ -1091,7 +1104,6 @@
                 this.ctx.restore();
             }
             update() {
-                this.updateReloadProgress();
                 if (this.state !== GameState.PLAYING) return;
                 this.updateWave();
                 this.updateEnemies();
